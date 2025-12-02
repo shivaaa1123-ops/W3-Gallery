@@ -201,10 +201,10 @@ dependencies {
 
 
 
-    implementation("org.tensorflow:tensorflow-lite-gpu:2.15.0")
+    implementation("org.tensorflow:tensorflow-lite-gpu:2.17.0")
 // Use the latest stable version
 // Make sure you also have the base tflite dependency
-    implementation("org.tensorflow:tensorflow-lite:2.15.0")
+    implementation("org.tensorflow:tensorflow-lite:2.17.0")
 
 
     implementation(libs.bundles.room)
