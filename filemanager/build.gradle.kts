@@ -50,7 +50,7 @@ dependencies {
     implementation(libs.androidx.swiperefreshlayout)
 
     implementation("com.github.Stericson:RootTools:965c154e20")
-    implementation("com.github.Stericson:RootShell:bc7e5d398e")
+    implementation("com.github.Stericson:RootShell:1.4")
     implementation("me.grantland:autofittextview:0.2.1")
     implementation("net.lingala.zip4j:zip4j:2.11.5")
     implementation("com.alexvasilkov:gesture-views:2.8.3")
@@ -70,7 +70,7 @@ dependencies {
     implementation("net.lingala.zip4j:zip4j:2.11.5")
     implementation("com.github.Stericson:RootTools:965c154e20")
     implementation("me.grantland:autofittextview:0.2.1")
-    implementation("com.github.Stericson:RootShell:bc7e5d398e")
+    implementation("com.github.Stericson:RootShell:1.4")
     implementation("com.alexvasilkov:gesture-views:2.8.3")
     implementation("me.grantland:autofittextview:0.2.1")
 
@@ -90,7 +90,7 @@ dependencies {implementation(libs.fossify.commons) {
     implementation("net.lingala.zip4j:zip4j:2.11.5")
     implementation("com.github.Stericson:RootTools:965c154e20")
     implementation("me.grantland:autofittextview:0.2.1")
-    implementation("com.github.Stericson:RootShell:bc7e5d398e")
+    implementation("com.github.Stericson:RootShell:1.4")
     //implementation("com.github.naveensingh:rtl-viewpager:2.0.2")
     //implementation("com.github.naveensingh:rtl-viewpager:1.1.2")
     // Corrected dependency
