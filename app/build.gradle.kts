@@ -200,7 +200,7 @@ dependencies {
 
     implementation("org.tensorflow:tensorflow-lite-support:0.4.3")
     implementation("com.airbnb.android:lottie:6.3.0")
-    implementation("org.tensorflow:tensorflow-lite:2.15.0")
+    implementation("org.tensorflow:tensorflow-lite:2.17.0")
 
     implementation(libs.bundles.room)
     ksp(libs.androidx.room.compiler)
