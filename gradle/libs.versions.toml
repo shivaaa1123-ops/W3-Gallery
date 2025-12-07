@@ -47,6 +47,7 @@ workRuntimeKtx = "2.11.0"
 roomExternalAntlr = "2.8.4"
 litertSupportApi = "1.4.1"
 litertSupportApiVersion = "1.4.1"
+#firebaseFirestoreKtx = "26.0.2"
 [libraries]
 #AndroidX
 androidx-media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3Exoplayer" }
@@ -86,6 +87,7 @@ avif-integration = { group = "com.github.bumptech.glide", name = "avif-integrati
 jxl-integration = { group = "io.github.awxkee", name = "jxl-coder-glide", version.ref = "jxlDecoder" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntimeKtx" }
 androidx-room-external-antlr = { group = "androidx.room", name = "room-external-antlr", version.ref = "roomExternalAntlr" }
+#firebase-firestore-ktx = { group = "com.google.firebase", name = "firebase-firestore-ktx", version.ref = "firebaseFirestoreKtx" }
 #litert-support-api = { group = "com.google.ai.edge.litert", name = "litert-support-api", version.ref = "litertSupportApiVersion" }
 #litert-support-api = { group = "com.google.ai.edge.litert", name = "litert-support-api", version.ref = "litertSupportApi" }
 [bundles]

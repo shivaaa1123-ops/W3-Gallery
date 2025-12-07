@@ -37,6 +37,8 @@ class NewPhotoFetcher : JobService() {
         private const val THIRTY_DAYS_MS = 30L * 24 * 60 * 60 * 1000L
         private const val THREE_DAYS_MS = 3L * 24 * 60 * 60 * 1000L
 
+        private const val MODEE = true
+
 
         // Base MediaStore URI: content://media/
         private val MEDIA_URI = Uri.parse("content://${MediaStore.AUTHORITY}/")
@@ -136,6 +138,8 @@ class NewPhotoFetcher : JobService() {
                     // WHERE _ID='14' OR _ID='27' ...
                     val selection = ids.joinToString(" OR ") { "${Images.ImageColumns._ID} = '$it'" }
 
+                    val batchList = mutableListOf<String>()
+
                     var cursor: Cursor? = null
                     try {
                         val projection = arrayOf(
@@ -184,26 +188,49 @@ class NewPhotoFetcher : JobService() {
                                     // --- FINAL RULES ---
                                     // 1) Camera photos: convert immediately (no age check)
                                     // 2) Other app images: convert ONLY if older than 30 days
+                                    // ==========================================
+
+                                    // ----------------------------
+// BATCH COLLECTION LOGIC
+// ----------------------------
                                     if (isImage) {
-                                        if (isFromCamera) {
-                                            // Camera photo: always convert
-                                            if (isOlderThan3Days) {
-                                                try {
-                                                    JxlConverter.convertToJxl(applicationContext, path)
-                                                } catch (_: Exception) {
-                                                }
-                                            }
-                                        } else if (isOlderThan30Days) {
-                                            // Any other app: convert only if older than 30 days
-                                            try {
-                                                JxlConverter.convertToJxl(applicationContext, path)
-                                            } catch (_: Exception) {
-                                            }
+                                        val shouldConvert = isFromCamera || isOlderThan30Days
+
+                                        if (shouldConvert) {
+                                            batchList.add(path)
                                         }
                                     }
+// ARRAY MODE CONVERSION (single or multiple)
+// ==========================================
                                 }
                             }
                         }
+
+                        // ----------------------------
+// EXECUTE BATCH CONVERSION
+// ----------------------------
+                        if (batchList.isNotEmpty()) {
+                            try {
+                                val inputArray = batchList.toTypedArray()
+                                val outputArray = batchList.map { it.substringBeforeLast(".") + "_HD.jxl" }.toTypedArray()
+
+                                org.fossify.gallery.jxl.JxlNative.convertMultipleFiles(
+                                    inputArray,
+                                    outputArray,
+                                    2000,
+                                    90
+                                )
+                            } catch (e: Exception) {
+                                // fallback to single conversions
+                                batchList.forEach { p ->
+                                    try {
+                                        JxlConverter.convertToJxl(applicationContext, p, true)
+                                    } catch (_: Exception) {}
+                                }
+                            }
+                        }
+
+
                     } catch (_: Exception) {
                     } finally {
                         cursor?.close()

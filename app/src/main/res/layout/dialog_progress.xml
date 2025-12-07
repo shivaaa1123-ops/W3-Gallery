@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/blurContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/transparent">
+
+    <!-- Blurred/dim background -->
+    <View
+        android:id="@+id/blurBackground"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#DDFFFFFF" />
+
+    <!-- Dialog content -->
+    <LinearLayout
+        android:orientation="vertical"
+        android:gravity="center"
+        android:layout_gravity="center"
+
+
+        android:layout_width="wrap_content"
+
+        android:layout_height="wrap_content">
+
+        <!-- Lottie Gears -->
+        <com.airbnb.lottie.LottieAnimationView
+            android:id="@+id/gearAnimation"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:padding="50dp"
+            app:lottie_rawRes="@raw/loading"
+            app:lottie_autoPlay="true"
+            app:lottie_loop="true" />
+
+        <!-- Progress Text -->
+        <TextView
+            android:id="@+id/progressText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Processing…..."
+            android:textSize="17sp"
+            android:textColor="@android:color/background_dark"
+            android:layout_marginTop="-105dp"/>
+
+    </LinearLayout>
+
+</FrameLayout>

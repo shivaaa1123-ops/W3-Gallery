@@ -18,9 +18,9 @@ if (keystorePropertiesFile.exists()) {
 
 fun hasSigningVars(): Boolean {
     return providers.environmentVariable("SIGNING_KEY_ALIAS").orNull != null
-            && providers.environmentVariable("SIGNING_KEY_PASSWORD").orNull != null
-            && providers.environmentVariable("SIGNING_STORE_FILE").orNull != null
-            && providers.environmentVariable("SIGNING_STORE_PASSWORD").orNull != null
+        && providers.environmentVariable("SIGNING_KEY_PASSWORD").orNull != null
+        && providers.environmentVariable("SIGNING_STORE_FILE").orNull != null
+        && providers.environmentVariable("SIGNING_STORE_PASSWORD").orNull != null
 }
 
 android {
@@ -32,7 +32,29 @@ android {
         targetSdk = project.libs.versions.app.build.targetSDK.get().toInt()
         versionName = project.property("VERSION_NAME").toString()
         versionCode = project.property("VERSION_CODE").toString().toInt()
-        setProperty("archivesBaseName", "gallery-$versionCode")
+
+        // Removed use of setProperty("archivesBaseName", ...) which is deprecated.
+        // If you require a custom artifact base name, configure it using Gradle's publishing/tasks instead.
+
+        // NDK / native configuration (Kotlin DSL)
+        ndk {
+            // keep only the ABIs you want; using operator form
+            abiFilters += "arm64-v8a"
+        }
+
+        externalNativeBuild {
+            cmake {
+                // append flags safely in Kotlin DSL
+                cppFlags += listOf("-std=c++17", "-frtti", "-fexceptions")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            // Do not force a specific CMake version (use the one installed in SDK)
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
     }
 
     signingConfigs {
@@ -59,11 +81,6 @@ android {
         viewBinding = true
         buildConfig = true
     }
-
-
-
-
-
 
     buildTypes {
         debug {
@@ -126,8 +143,10 @@ android {
 
     packaging {
         resources {
+            // keep excluding the resource you need
             excludes += "META-INF/library_release.kotlin_module"
         }
+        // removed legacy jni packaging flag; AGP manages jni packaging now.
     }
 
     bundle {
@@ -146,9 +165,7 @@ detekt {
 
 dependencies {
     implementation(libs.fossify.commons) {
-        //exclude(group = "com.alexvasilkov")
-        //exclude(group = "com.github.Stericson")
-        //exclude(group = "com.github.naveensingh")
+        // excludes left commented intentionally
     }
     implementation(libs.androidx.print)
     implementation(libs.android.image.cropper)
@@ -169,48 +186,27 @@ dependencies {
     implementation(libs.avif.integration)
     implementation(libs.jxl.integration)
     implementation(libs.okio)
-/*
-    implementation("com.github.awxkee:jxl-coder:2.5.1:release@aar") {
-        exclude (group= "io.github.awxkee", module= "jxl-coder")
-    }
-*/
-
-
-
-
-
 
     implementation(libs.picasso) {
         exclude(group = "com.squareup.okhttp3", module = "okhttp")
     }
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.room.external.antlr)
-    //implementation(libs.litert.support.api)
-    //implementation(libs.litert.support.api)
     compileOnly(libs.okhttp)
-
 
     ksp(libs.glide.compiler)
     implementation(libs.zjupure.webpdecoder)
     implementation(project(":filemanager"))
 
-    //implementation("io.ipfs:java-ipfs-http-client:1.3.3")
-
     implementation("org.tensorflow:tensorflow-lite-support:0.4.3")
-    //runtimeOnly("org.tensorflow:tensorflow-lite-gpu-delegate-plugin:0.4.4")
-
-
-
-    implementation("org.tensorflow:tensorflow-lite-gpu:2.15.0")
-// Use the latest stable version
-// Make sure you also have the base tflite dependency
+    implementation("com.airbnb.android:lottie:6.3.0")
     implementation("org.tensorflow:tensorflow-lite:2.15.0")
-
 
     implementation(libs.bundles.room)
     ksp(libs.androidx.room.compiler)
     detektPlugins(libs.compose.detekt)
 }
+
 configurations.all {
     exclude(group = "com.github.Stericson", module = "RootShell")
     exclude(group = "com.github.Stericson", module = "RootTools")

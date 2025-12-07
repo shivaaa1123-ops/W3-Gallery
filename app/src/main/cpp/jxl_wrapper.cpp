@@ -11,6 +11,22 @@
 
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "JXL", __VA_ARGS__)
 
+
+extern "C"
+JNIEXPORT jobjectArray JNICALL
+Java_org_fossify_gallery_jxl_JxlNative_convertPathsNative(
+        JNIEnv* env,
+        jclass clazz,
+        jobjectArray jInputPaths,
+        jstring jOutputDir,
+        jboolean jPreferWebP,
+        jint jMaxEdge,
+        jint jQuality
+) {
+    LOG("convertPathsNative() CALLED SUCCESSFULLY!");
+
+}
+
 extern "C"
 JNIEXPORT jint JNICALL
 Java_com_shiva_jxl_JXL_encodeJXL(

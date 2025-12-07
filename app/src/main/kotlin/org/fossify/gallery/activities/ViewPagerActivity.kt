@@ -125,7 +125,7 @@ import org.fossify.gallery.extensions.tryDeleteFileDirItem
 import org.fossify.gallery.extensions.updateDBMediaPath
 import org.fossify.gallery.extensions.updateFavorite
 import org.fossify.gallery.extensions.updateFavoritePaths
-import org.fossify.gallery.fragments.PhotoFragment
+import org.fossify.gallery.fragments.PhotoFragment_bkk
 import org.fossify.gallery.fragments.VideoFragment
 import org.fossify.gallery.fragments.ViewPagerFragment
 import org.fossify.gallery.helpers.BOTTOM_ACTION_CHANGE_ORIENTATION
@@ -905,7 +905,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
     }
 
-    private fun getCurrentPhotoFragment() = getCurrentFragment() as? PhotoFragment
+    private fun getCurrentPhotoFragment() = getCurrentFragment() as? PhotoFragment_bkk
 
     private fun getPortraitPath() = intent.getStringExtra(PORTRAIT_PATH) ?: ""
 

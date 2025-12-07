@@ -7,6 +7,7 @@ import android.graphics.Point
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
+import com.awxkee.jxlcoder.JxlCoder
 import android.provider.MediaStore
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.graphics.scale

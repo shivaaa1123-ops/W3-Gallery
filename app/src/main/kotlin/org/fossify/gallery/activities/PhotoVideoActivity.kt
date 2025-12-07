@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
 import android.text.Html
+import android.util.Log
 import android.view.View
 import androidx.core.graphics.drawable.toDrawable
 import com.google.android.material.appbar.AppBarLayout
@@ -51,9 +52,10 @@ import org.fossify.gallery.extensions.openEditor
 import org.fossify.gallery.extensions.openPath
 import org.fossify.gallery.extensions.setAs
 import org.fossify.gallery.extensions.sharePath
+//import org.fossify.gallery.extensions.sharePath
 import org.fossify.gallery.extensions.showFileOnMap
 import org.fossify.gallery.extensions.showSystemUI
-import org.fossify.gallery.fragments.PhotoFragment
+import org.fossify.gallery.fragments.PhotoFragment_bkk
 import org.fossify.gallery.fragments.VideoFragment
 import org.fossify.gallery.fragments.ViewPagerFragment
 import org.fossify.gallery.helpers.BOTTOM_ACTION_EDIT
@@ -63,6 +65,7 @@ import org.fossify.gallery.helpers.BOTTOM_ACTION_SHARE
 import org.fossify.gallery.helpers.BOTTOM_ACTION_SHOW_ON_MAP
 import org.fossify.gallery.helpers.IS_IN_RECYCLE_BIN
 import org.fossify.gallery.helpers.IS_VIEW_INTENT
+//import org.fossify.gallery.helpers.JxlConverter.TAG
 import org.fossify.gallery.helpers.MEDIUM
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.SHOW_FAVORITES
@@ -107,6 +110,7 @@ open class PhotoVideoActivity : BaseViewerActivity(), ViewPagerFragment.Fragment
         refreshMenuItems()
         requestMediaPermissions {
             checkIntent(savedInstanceState)
+
         }
     }
 
@@ -256,7 +260,7 @@ open class PhotoVideoActivity : BaseViewerActivity(), ViewPagerFragment.Fragment
         bundle.putSerializable(MEDIUM, mMedium)
 
         if (savedInstanceState == null) {
-            mFragment = if (mIsVideo) VideoFragment() else PhotoFragment()
+            mFragment = if (mIsVideo) VideoFragment() else PhotoFragment_bkk()
             mFragment!!.listener = this
             mFragment!!.arguments = bundle
             supportFragmentManager.beginTransaction().replace(R.id.fragment_placeholder, mFragment!!).commit()
@@ -398,7 +402,9 @@ open class PhotoVideoActivity : BaseViewerActivity(), ViewPagerFragment.Fragment
         binding.bottomActions.bottomShare.beVisibleIf(visibleBottomActions and BOTTOM_ACTION_SHARE != 0)
         binding.bottomActions.bottomShare.setOnClickListener {
             if (mUri != null && binding.bottomActions.root.alpha == 1f) {
+                Log.d("FILEPATH", "Image path is : "+mUri!!.toString())
                 sharePath(mUri!!.toString())
+                //shareSmart(mUri!!.toString())
             }
         }
 
@@ -412,6 +418,9 @@ open class PhotoVideoActivity : BaseViewerActivity(), ViewPagerFragment.Fragment
             showFileOnMap(mUri!!.toString())
         }
     }
+
+
+
 
     override fun fragmentClicked() {
         mIsFullScreen = !mIsFullScreen

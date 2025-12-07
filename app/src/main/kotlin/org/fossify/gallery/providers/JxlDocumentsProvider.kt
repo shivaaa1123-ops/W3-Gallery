@@ -1,5 +1,4 @@
 package org.fossify.gallery.providers
-
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.graphics.Bitmap
@@ -12,160 +11,194 @@ import android.provider.DocumentsProvider
 import android.util.Log
 import com.awxkee.jxlcoder.JxlCoder
 import java.io.File
-import java.io.FileNotFoundException
 import java.io.OutputStream
+import java.util.Locale
 
 class JxlDocumentsProvider : DocumentsProvider() {
 
     companion object {
-
         private const val TAG = "JxlDocumentsProvider"
 
-        private const val ROOT_ID = "root_jxl"
+        private const val ROOT_ID = "jxl_root"
+        private const val ROOT_TITLE = "JXL Images"
         private const val MIME_JPEG = "image/jpeg"
 
-        private val PROJECTION = arrayOf(
+        private var SCAN_DIR: File? = null
+
+        // MUST be Array<String> (not out String) to avoid type errors
+        private val ROOT_PROJECTION: Array<String> = arrayOf(
+            DocumentsContract.Root.COLUMN_ROOT_ID,
+            DocumentsContract.Root.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Root.COLUMN_TITLE,
+            DocumentsContract.Root.COLUMN_FLAGS,
+            DocumentsContract.Root.COLUMN_ICON,
+            DocumentsContract.Root.COLUMN_MIME_TYPES
+        )
+
+        private val DOC_PROJECTION: Array<String> = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE,
             DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
             DocumentsContract.Document.COLUMN_FLAGS,
             DocumentsContract.Document.COLUMN_LAST_MODIFIED
         )
+
+        private const val ROOT_FLAGS =
+            DocumentsContract.Root.FLAG_SUPPORTS_IS_CHILD or
+                    DocumentsContract.Root.FLAG_LOCAL_ONLY or
+                    DocumentsContract.Root.FLAG_SUPPORTS_SEARCH
+
+        private const val DOC_FLAGS =
+            DocumentsContract.Document.FLAG_SUPPORTS_THUMBNAIL
     }
 
-    override fun onCreate(): Boolean = true
+    override fun onCreate(): Boolean {
+        val ctx = context ?: return true
 
-    // ---------------------------
-    // Show the root in WhatsApp
-    // ---------------------------
+        // The folder where your REAL JXL files live
+        // (Your converter stores <name>_HD.jxl next to the original)
+        val pictures = ctx.getExternalFilesDir(null)
+        SCAN_DIR = File(pictures, "jxl_output")
+        SCAN_DIR!!.mkdirs()
+
+        return true
+    }
+
+    // ----------------------
+    // ROOT ENTRY
+    // ----------------------
     override fun queryRoots(projection: Array<out String>?): Cursor {
+        val cols = projection?.copyOf() ?: ROOT_PROJECTION
+        val cursor = MatrixCursor(cols)
 
-        val result = MatrixCursor(
-            arrayOf(
-                DocumentsContract.Root.COLUMN_ROOT_ID,
-                DocumentsContract.Root.COLUMN_FLAGS,
-                DocumentsContract.Root.COLUMN_TITLE,
-                DocumentsContract.Root.COLUMN_DOCUMENT_ID
-            )
-        )
-
-        result.newRow().apply {
-            add(DocumentsContract.Root.COLUMN_ROOT_ID, ROOT_ID)
-            add(DocumentsContract.Root.COLUMN_TITLE, "JXL Images")
-            add(DocumentsContract.Root.COLUMN_DOCUMENT_ID, ROOT_ID)
-            add(
-                DocumentsContract.Root.COLUMN_FLAGS,
-                DocumentsContract.Root.FLAG_SUPPORTS_CREATE
-            )
+        val row = cursor.newRow()
+        for (col in cols) {
+            when (col) {
+                DocumentsContract.Root.COLUMN_ROOT_ID -> row.add(ROOT_ID)
+                DocumentsContract.Root.COLUMN_DOCUMENT_ID -> row.add(ROOT_ID)
+                DocumentsContract.Root.COLUMN_TITLE -> row.add(ROOT_TITLE)
+                DocumentsContract.Root.COLUMN_FLAGS -> row.add(ROOT_FLAGS)
+                DocumentsContract.Root.COLUMN_ICON -> row.add(null)
+                DocumentsContract.Root.COLUMN_MIME_TYPES -> row.add(MIME_JPEG)
+                else -> row.add(null)
+            }
         }
 
-        return result
+        return cursor
     }
 
-    // ---------------------------
-    // List all JXL images
-    // ---------------------------
+    // ----------------------
+    // SINGLE DOCUMENT
+    // ----------------------
+    override fun queryDocument(
+        documentId: String,
+        projection: Array<out String>?
+    ): Cursor {
+
+        val file = File(documentId)
+
+        val cols = projection?.copyOf() ?: DOC_PROJECTION
+        val cursor = MatrixCursor(cols)
+
+        val row = cursor.newRow()
+        for (col in cols) {
+            when (col) {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID -> row.add(documentId)
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME ->
+                    row.add(file.nameWithoutExtension + ".jpg")
+                DocumentsContract.Document.COLUMN_SIZE -> row.add(file.length())
+                DocumentsContract.Document.COLUMN_MIME_TYPE -> row.add(MIME_JPEG)
+                DocumentsContract.Document.COLUMN_FLAGS -> row.add(DOC_FLAGS)
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED -> row.add(file.lastModified())
+                else -> row.add(null)
+            }
+        }
+
+        return cursor
+    }
+
+    // ----------------------
+    // LIST ALL JXL FILES
+    // ----------------------
     override fun queryChildDocuments(
         parentDocumentId: String,
         projection: Array<out String>?,
         sortOrder: String?
     ): Cursor {
 
-        val cursor = MatrixCursor(PROJECTION)
+        val cols = projection?.copyOf() ?: DOC_PROJECTION
+        val cursor = MatrixCursor(cols)
 
-        val baseDir = File("/sdcard/Pictures")
+        val dir = SCAN_DIR ?: return cursor
+        if (!dir.exists()) return cursor
 
-        val files = baseDir.listFiles { f ->
-            f.name.endsWith(".jxl", true)
+        val files = dir.listFiles { f ->
+            f.isFile && f.name.lowercase(Locale.ROOT).endsWith("_hd.jxl")
         } ?: emptyArray()
 
-        for (f in files) {
-            cursor.newRow().apply {
-                add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, f.absolutePath)
-                add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, f.nameWithoutExtension + ".jpg")
-                add(DocumentsContract.Document.COLUMN_MIME_TYPE, MIME_JPEG)
-                add(DocumentsContract.Document.COLUMN_SIZE, f.length())
-                add(
-                    DocumentsContract.Document.COLUMN_FLAGS,
-                    DocumentsContract.Document.FLAG_SUPPORTS_THUMBNAIL
-                )
-                add(DocumentsContract.Document.COLUMN_LAST_MODIFIED, f.lastModified())
+        for (file in files) {
+            val row = cursor.newRow()
+            for (col in cols) {
+                when (col) {
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID -> row.add(file.absolutePath)
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME ->
+                        row.add(file.nameWithoutExtension + ".jpg")
+                    DocumentsContract.Document.COLUMN_SIZE -> row.add(file.length())
+                    DocumentsContract.Document.COLUMN_MIME_TYPE -> row.add(MIME_JPEG)
+                    DocumentsContract.Document.COLUMN_FLAGS -> row.add(DOC_FLAGS)
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED -> row.add(file.lastModified())
+                    else -> row.add(null)
+                }
             }
         }
 
         return cursor
     }
 
-    // ---------------------------
-    // Metadata for one file
-    // ---------------------------
-    override fun queryDocument(
-        documentId: String,
-        projection: Array<out String>?
-    ): Cursor {
-
-        val cursor = MatrixCursor(PROJECTION)
-        val f = File(documentId)
-
-        cursor.newRow().apply {
-            add(DocumentsContract.Document.COLUMN_DOCUMENT_ID, documentId)
-            add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, f.nameWithoutExtension + ".jpg")
-            add(DocumentsContract.Document.COLUMN_MIME_TYPE, MIME_JPEG)
-            add(DocumentsContract.Document.COLUMN_SIZE, f.length())
-            add(
-                DocumentsContract.Document.COLUMN_FLAGS,
-                DocumentsContract.Document.FLAG_SUPPORTS_THUMBNAIL
-            )
-            add(DocumentsContract.Document.COLUMN_LAST_MODIFIED, f.lastModified())
-        }
-
-        return cursor
-    }
-
-    // ---------------------------
-    // WhatsApp reads JPEG stream here
-    // ---------------------------
+    // ----------------------
+    // OPEN DOCUMENT → STREAM JXL AS HIGH-RES JPG
+    // ----------------------
     override fun openDocument(
         documentId: String,
         mode: String,
         signal: CancellationSignal?
     ): ParcelFileDescriptor {
 
-        val file = File(documentId)
+        val jxlFile = File(documentId)
+        if (!jxlFile.exists()) throw java.io.FileNotFoundException("JXL missing: $documentId")
 
-        if (!file.exists()) {
-            throw FileNotFoundException("Missing $documentId")
-        }
-
-        val encoded = file.readBytes()
         val (readFd, writeFd) = ParcelFileDescriptor.createPipe()
 
         Thread {
-            var bitmap: Bitmap? = null
             var os: OutputStream? = null
+            var bmp: Bitmap? = null
             try {
-                bitmap = JxlCoder.decode(encoded)
                 os = ParcelFileDescriptor.AutoCloseOutputStream(writeFd)
-                bitmap!!.compress(Bitmap.CompressFormat.JPEG, 95, os)
+
+                // Decode JXL
+                bmp = JxlCoder.decode(jxlFile.readBytes())
+
+                // Stream to caller (WhatsApp)
+                bmp.compress(Bitmap.CompressFormat.JPEG, 95, os)
                 os.flush()
+
             } catch (e: Exception) {
-                Log.e(TAG, "stream error", e)
+                Log.e(TAG, "openDocument failed", e)
             } finally {
-                try { bitmap?.recycle() } catch (_: Exception) {}
+                try { bmp?.recycle() } catch (_: Exception) {}
                 try { os?.close() } catch (_: Exception) {}
+                try { writeFd.close() } catch (_: Exception) {}
             }
         }.start()
 
         return readFd
     }
 
-    // optional — required by some pickers
+    // No custom thumbnails for now
     override fun openDocumentThumbnail(
         documentId: String,
         sizeHint: Point,
         signal: CancellationSignal?
-    ): android.content.res.AssetFileDescriptor? {
-        return null
-    }
+    ) = null
 }

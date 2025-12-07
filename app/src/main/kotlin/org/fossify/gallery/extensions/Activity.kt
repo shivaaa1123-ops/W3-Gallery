@@ -1,5 +1,9 @@
 package org.fossify.gallery.extensions
 
+import android.os.Process
+import kotlin.math.max
+import kotlin.math.roundToInt
+import ProgressDialogFragment
 import android.app.Activity
 import android.content.ContentProviderOperation
 import android.content.ContentValues
@@ -11,6 +15,7 @@ import android.graphics.Matrix
 import android.graphics.Point
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
+import java.util.concurrent.TimeUnit
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -18,6 +23,7 @@ import android.provider.MediaStore.Files
 import android.provider.MediaStore.Images
 import android.provider.Settings
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.exifinterface.media.ExifInterface
@@ -52,15 +58,536 @@ import java.io.*
 import java.text.SimpleDateFormat
 import java.util.Locale
 import androidx.core.net.toUri
+import com.awxkee.jxlcoder.JxlCoder
+import org.fossify.commons.extensions.toast
+import org.fossify.gallery.extensions.shareMediumPath
+import org.fossify.gallery.jxl.JxlNative
+import java.util.Collections
+import java.util.concurrent.BlockingQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicInteger
+
+
+
 
 fun Activity.sharePath(path: String) {
-    sharePathIntent(path, BuildConfig.APPLICATION_ID)
+
+    // Case 1 → Not JXL
+    if (!path.endsWith(".jxl", ignoreCase = true)) {
+        sharePathIntent(path, BuildConfig.APPLICATION_ID)
+        return
+    }
+
+    // Case 2 → JXL file → convert to JPG safely
+    ensureBackgroundThread {
+
+        try {
+            val file = File(path)
+            val jxlBytes = file.readBytes()
+            val bitmap = JxlCoder.decode(jxlBytes)
+
+            // Create temp directory
+            val tempDir = File(cacheDir, "jxl_share_temp").apply {
+                if (!exists()) mkdirs()
+            }
+
+            // Create temp JPG
+            val tempFile = File(tempDir, "share_${System.currentTimeMillis()}.jpg")
+            tempFile.outputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+            }
+
+            // Share on UI thread
+            runOnUiThread {
+                sharePathIntent(tempFile.absolutePath, BuildConfig.APPLICATION_ID)
+            }
+
+        } catch (e: Exception) {
+            runOnUiThread {
+                toast("Failed to decode JXL for sharing")
+            }
+        }
+    }
 }
 
-fun Activity.sharePaths(paths: ArrayList<String>) {
-    sharePathsIntent(paths, BuildConfig.APPLICATION_ID)
+
+
+fun Activity.sharePaths(
+    paths: ArrayList<String>,
+    preferWebP: Boolean = true,
+    MODEE: Boolean = true,
+    maxDecoderBitmapDim: Int = 2048
+) {
+
+    val dialog = ProgressDialogFragment()
+    dialog.isCancelable = false
+    runOnUiThread {
+        dialog.show((this as AppCompatActivity).supportFragmentManager, "progress")
+    }
+
+    ensureBackgroundThread {
+
+        val tag = "SharePathsProfiler"
+
+        if(MODEE)
+        {
+
+        // ------------------------------------------------------------
+        // 1) TRY FULL NATIVE PIPELINE FIRST
+        // ------------------------------------------------------------
+        Log.d(tag, "Trying native JXL pipeline…")
+
+        val nativeOutput = try {
+            JxlNative.convertPathsNative(
+                inputPaths = paths.toTypedArray(),
+                outputDir = cacheDir.resolve("jxl_native_out").absolutePath,
+                preferWebP = preferWebP,
+                maxEdge = maxDecoderBitmapDim,
+                quality = 90
+            )
+        } catch (e: Throwable) {
+            Log.e(tag, "Native pipeline crashed", e)
+            null
+        }
+
+        if (nativeOutput != null) {
+            Log.d(tag, "Native pipeline SUCCESS. Returning ${nativeOutput.size} files")
+
+            runOnUiThread { dialog.dismissAllowingStateLoss() }
+
+            // Directly share the native files
+            sharePathsIntent(ArrayList(nativeOutput.toList()), BuildConfig.APPLICATION_ID)
+            return@ensureBackgroundThread
+        }
+}
+        // ------------------------------------------------------------
+        // NATIVE FAILED → FALLBACK TO KOTLIN MULTI-THREADED PIPELINE
+        // ------------------------------------------------------------
+
+        Log.w(tag, "Native pipeline FAILED → Falling back to Kotlin pipeline")
+
+        val availableCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        val encoderThreads = (availableCores - 1).coerceAtLeast(1)
+        val queueCapacity = (encoderThreads * 3).coerceAtLeast(4)
+
+        val finalPaths = Collections.synchronizedList(ArrayList<String>(paths.size))
+        val queue: BlockingQueue<Pair<Bitmap, String>> = LinkedBlockingQueue(queueCapacity)
+
+        val total = paths.size
+        val completed = AtomicInteger(0)
+        val latch = CountDownLatch(total)
+
+        val tempDir = File(cacheDir, "jxl_share_temp").apply { if (!exists()) mkdirs() }
+        val outputBufferSize = 256 * 1024
+        val prefixBase = System.nanoTime().toString()
+        val fileIndex = AtomicInteger(0)
+
+        // ---------------------- ENCODER WORKERS -------------------------
+        val encoderPool = Executors.newFixedThreadPool(encoderThreads) { r ->
+            Thread(r, "EncoderThread").apply { isDaemon = true }
+        }
+
+        repeat(encoderThreads) {
+            encoderPool.execute {
+
+                try { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) } catch (_: Throwable) {}
+
+                while (!Thread.currentThread().isInterrupted) {
+                    var item: Pair<Bitmap, String>? = null
+                    try {
+                        val waitStart = System.nanoTime()
+                        item = queue.poll(2, TimeUnit.SECONDS)
+                        val waitMs = (System.nanoTime() - waitStart) / 1_000_000
+                        if (item == null) {
+                            if (latch.count == 0L) break
+                            continue
+                        }
+
+                        val (bitmap, outPath) = item
+                        val encodeStart = System.nanoTime()
+                        try {
+                            val outFile = File(outPath)
+                            BufferedOutputStream(FileOutputStream(outFile), outputBufferSize).use { out ->
+
+                                    bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+
+                                out.flush()
+                            }
+
+                            val encodeMs = (System.nanoTime() - encodeStart) / 1_000_000
+                            Log.d(tag, "ENCODE: $encodeMs ms | waited=$waitMs ms | out=${outFile.name}")
+
+                            finalPaths.add(outFile.absolutePath)
+
+                        } catch (e: Exception) {
+                            Log.w(tag, "Encoding failed at $outPath", e)
+                        } finally {
+                            try { bitmap.recycle() } catch (_: Throwable) {}
+
+                            val done = completed.incrementAndGet()
+                            runOnUiThread { dialog.updateProgress(done, total) }
+                            latch.countDown()
+                        }
+
+                    } catch (t: Throwable) {
+                        Log.w(tag, "Encoder crashed!", t)
+                        if (item != null) {
+                            try { item.first.recycle() } catch (_: Throwable) {}
+                            latch.countDown()
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------------- DECODER THREAD -------------------------
+        val decoderThread = Thread {
+
+            for (path in paths) {
+                val fileName = File(path).name
+                val totalStart = System.nanoTime()
+
+                if (!path.endsWith(".jxl", ignoreCase = true)) {
+                    Log.d(tag, "SKIP-DECODE: passthrough file=$fileName")
+
+                    finalPaths.add(path)
+                    val done = completed.incrementAndGet()
+                    runOnUiThread { dialog.updateProgress(done, total) }
+                    latch.countDown()
+                    continue
+                }
+
+                val readStart = System.nanoTime()
+                val jxlBytes = try {
+                    File(path).readBytes()
+                } catch (e: Exception) {
+                    Log.w(tag, "READ-ERROR: $fileName", e)
+                    val done = completed.incrementAndGet()
+                    runOnUiThread { dialog.updateProgress(done, total) }
+                    latch.countDown()
+                    continue
+                }
+                val readMs = (System.nanoTime() - readStart) / 1_000_000
+                Log.d(tag, "READ: ${readMs}ms | file=$fileName")
+
+                val decodeStart = System.nanoTime()
+                val decodedBitmap = try { JxlCoder.decode(jxlBytes) } catch (e: Exception) {
+                    Log.w(tag, "DECODE-FAIL: $fileName", e)
+                    val done = completed.incrementAndGet()
+                    runOnUiThread { dialog.updateProgress(done, total) }
+                    latch.countDown()
+                    continue
+                }
+                val decodeMs = (System.nanoTime() - decodeStart) / 1_000_000
+                Log.d(tag, "DECODE: ${decodeMs}ms | file=$fileName")
+
+                if (decodedBitmap == null) continue
+
+                val resizeStart = System.nanoTime()
+                val maxDim = max(decodedBitmap.width, decodedBitmap.height)
+                val bitmap = if (maxDim > maxDecoderBitmapDim) {
+                    val ratio = maxDecoderBitmapDim.toFloat() / maxDim
+                    val w = (decodedBitmap.width * ratio).roundToInt()
+                    val h = (decodedBitmap.height * ratio).roundToInt()
+                    val scaled = Bitmap.createScaledBitmap(decodedBitmap, w, h, true)
+                    decodedBitmap.recycle()
+                    scaled
+                } else decodedBitmap
+                val resizeMs = (System.nanoTime() - resizeStart) / 1_000_000
+                Log.d(tag, "RESIZE: ${resizeMs}ms | file=$fileName")
+
+                val outIndex = fileIndex.incrementAndGet()
+                val outPath = File(tempDir, "${prefixBase}_$outIndex.jpg").absolutePath
+
+                val queueStart = System.nanoTime()
+                queue.put(bitmap to outPath)
+                val queueMs = (System.nanoTime() - queueStart) / 1_000_000
+
+                val totalMs = (System.nanoTime() - totalStart) / 1_000_000
+                Log.d(tag, "SUMMARY: file=$fileName | decode=$decodeMs ms | resize=$resizeMs ms | read=$readMs ms | enqueue=$queueMs ms | total=$totalMs ms")
+            }
+
+        }.apply { isDaemon = true }
+
+        decoderThread.start()
+
+        latch.await()
+        encoderPool.shutdownNow()
+        decoderThread.interrupt()
+
+        runOnUiThread {
+            dialog.dismissAllowingStateLoss()
+            val result = finalPaths.ifEmpty { paths }
+            sharePathsIntent(ArrayList(result), BuildConfig.APPLICATION_ID)
+        }
+    }
 }
 
+fun Activity.sharePathsss(
+    paths: ArrayList<String>,
+    preferWebP: Boolean = true,
+    maxDecoderBitmapDim: Int = 2048
+) {
+
+    // ---- Step 1: Show Progress UI ----
+    val dialog = ProgressDialogFragment()
+    dialog.isCancelable = false
+    runOnUiThread {
+        dialog.show((this as AppCompatActivity).supportFragmentManager, "progress")
+    }
+
+    // Run entire pipeline off the UI thread
+    ensureBackgroundThread {
+
+        val tag = "SharePathsOptimized"
+
+        // CPU/thread configuration
+        val availableCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        val encoderThreads = (availableCores - 1).coerceAtLeast(1)
+        val queueCapacity = (encoderThreads * 3).coerceAtLeast(4)
+
+        val finalPaths = Collections.synchronizedList(ArrayList<String>(paths.size))
+        val queue: BlockingQueue<Pair<Bitmap, String>> = LinkedBlockingQueue(queueCapacity)
+
+        val total = paths.size
+        val completed = AtomicInteger(0)       // <-- For UI progress
+        val latch = CountDownLatch(total)
+
+        val tempDir = File(cacheDir, "jxl_share_temp").apply { if (!exists()) mkdirs() }
+        val outputBufferSize = 256 * 1024
+        val prefixBase = System.nanoTime().toString()
+        val fileIndex = AtomicInteger(0)
+
+        // Thread pool: encoder workers
+        val encoderPool: ExecutorService = Executors.newFixedThreadPool(encoderThreads) { r ->
+            Thread(r, "jxl-encoder-thread").apply { isDaemon = true }
+        }
+
+        // ---- Encoder Workers ----
+        repeat(encoderThreads) {
+            encoderPool.execute {
+                try {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                } catch (_: Throwable) {}
+
+                while (!Thread.currentThread().isInterrupted) {
+                    var item: Pair<Bitmap, String>? = null
+                    try {
+                        item = queue.poll(2, TimeUnit.SECONDS)
+                        if (item == null) {
+                            if (latch.count == 0L) break
+                            else continue
+                        }
+
+                        val (bitmap, outPath) = item
+                        try {
+                            val outFile = File(outPath)
+
+                            BufferedOutputStream(FileOutputStream(outFile), outputBufferSize).use { out ->
+                                if (preferWebP) {
+                                    @Suppress("DEPRECATION")
+                                    bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 90, out)
+                                } else {
+                                    bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                                }
+                                out.flush()
+                            }
+
+                            finalPaths.add(outFile.absolutePath)
+
+                        } catch (e: Exception) {
+                            Log.w(tag, "Encoding failed at $outPath", e)
+                        } finally {
+                            try { if (!bitmap.isRecycled) bitmap.recycle() } catch (_: Throwable) {}
+
+                            val done = completed.incrementAndGet()
+                            runOnUiThread { dialog.updateProgress(done, total) }
+
+                            latch.countDown()
+                        }
+
+                    } catch (ie: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    } catch (t: Throwable) {
+                        Log.w(tag, "Encoder worker crash", t)
+
+                        if (item != null) {
+                            try { if (!item.first.isRecycled) item.first.recycle() } catch (_: Throwable) {}
+                            val done = completed.incrementAndGet()
+                            runOnUiThread { dialog.updateProgress(done, total) }
+                            latch.countDown()
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- Decoder Thread (JXL → Bitmap) ----
+        val decoderThread = Thread {
+            try {
+                for (path in paths) {
+
+                    // Non-JXL file
+                    if (!path.endsWith(".jxl", ignoreCase = true)) {
+                        finalPaths.add(path)
+
+                        val done = completed.incrementAndGet()
+                        runOnUiThread { dialog.updateProgress(done, total) }
+
+                        latch.countDown()
+                        continue
+                    }
+
+                    // Read file
+                    val jxlBytes = try {
+                        File(path).inputStream().use { it.readBytes() }
+                    } catch (e: Exception) {
+                        Log.w(tag, "Failed reading JXL $path", e)
+
+                        val done = completed.incrementAndGet()
+                        runOnUiThread { dialog.updateProgress(done, total) }
+
+                        latch.countDown()
+                        continue
+                    }
+
+                    // Decode JXL
+                    val decodedBitmap = try {
+                        JxlCoder.decode(jxlBytes)
+                    } catch (e: Exception) {
+                        Log.w(tag, "Decode failed: $path", e)
+
+                        val done = completed.incrementAndGet()
+                        runOnUiThread { dialog.updateProgress(done, total) }
+
+                        latch.countDown()
+                        null
+                    }
+
+                    if (decodedBitmap == null) continue
+
+                    // ---- Downscale if too big ----
+                    val bitmap = try {
+                        val maxDim = max(decodedBitmap.width, decodedBitmap.height)
+                        if (maxDim > maxDecoderBitmapDim) {
+                            val ratio = maxDecoderBitmapDim.toFloat() / maxDim
+                            val w = (decodedBitmap.width * ratio).roundToInt()
+                            val h = (decodedBitmap.height * ratio).roundToInt()
+                            val scaled = Bitmap.createScaledBitmap(decodedBitmap, w, h, true)
+
+                            try { decodedBitmap.recycle() } catch (_: Throwable) {}
+                            scaled
+                        } else {
+                            decodedBitmap
+                        }
+                    } catch (e: Exception) {
+                        decodedBitmap
+                    }
+
+                    // Destination file
+                    val outIndex = fileIndex.incrementAndGet()
+                    val outPath = File(tempDir, "${prefixBase}_$outIndex.jpg").absolutePath
+
+                    // Enqueue
+                    try {
+                        queue.put(Pair(bitmap, outPath))
+                    } catch (ie: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        try { if (!bitmap.isRecycled) bitmap.recycle() } catch (_: Throwable) {}
+
+                        val done = completed.incrementAndGet()
+                        runOnUiThread { dialog.updateProgress(done, total) }
+
+                        latch.countDown()
+                        break
+                    }
+                }
+
+            } catch (t: Throwable) {
+                Log.w(tag, "Decoder crashed", t)
+            }
+        }.apply { isDaemon = true }
+
+        decoderThread.start()
+
+        // ---- Wait for all processing ----
+        try {
+            latch.await()
+        } catch (_: InterruptedException) {
+        } finally {
+            encoderPool.shutdownNow()
+            decoderThread.interrupt()
+        }
+
+        // ---- Close dialog and share ----
+        runOnUiThread {
+            dialog.dismissAllowingStateLoss()
+
+            val toShare = if (finalPaths.isEmpty()) paths else finalPaths
+            sharePathsIntent(ArrayList(toShare), BuildConfig.APPLICATION_ID)
+        }
+    }
+}
+
+fun Activity.sharePathss(paths: ArrayList<String>) {
+
+    // Use all available CPU cores
+    val pool = Executors.newFixedThreadPool(
+        Runtime.getRuntime().availableProcessors()
+    )
+
+    ensureBackgroundThread {
+
+        val finalPaths = Collections.synchronizedList(ArrayList<String>())
+
+        // Track completion
+        val latch = CountDownLatch(paths.size)
+
+        paths.forEach { path ->
+            pool.execute {
+                try {
+                    if (!path.endsWith(".jxl", ignoreCase = true)) {
+                        // Normal image → directly add
+                        finalPaths.add(path)
+                    } else {
+                        // Convert JXL → temp JPG
+                        val file = File(path)
+                        val jxlBytes = file.readBytes()
+                        val bitmap = JxlCoder.decode(jxlBytes)
+
+                        // Temp directory
+                        val tempDir = File(cacheDir, "jxl_share_temp").apply {
+                            if (!exists()) mkdirs()
+                        }
+
+                        // Temp JPG file
+                        val tempFile = File(tempDir, "share_${System.currentTimeMillis()}.jpg")
+                        tempFile.outputStream().use { out ->
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                        }
+
+                        finalPaths.add(tempFile.absolutePath)
+                    }
+                } catch (_: Exception) {
+                    // Skip on failure
+                } finally {
+                    latch.countDown()
+                }
+            }
+        }
+
+        // Wait for ALL threads to finish
+        latch.await()
+
+        runOnUiThread {
+            sharePathsIntent(finalPaths, BuildConfig.APPLICATION_ID)
+        }
+    }
+}
 fun Activity.shareMediumPath(path: String) {
     sharePath(path)
 }

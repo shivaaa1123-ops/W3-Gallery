@@ -8,7 +8,7 @@ import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.FragmentStatePagerAdapter
 import androidx.viewpager.widget.PagerAdapter
 import org.fossify.gallery.activities.ViewPagerActivity
-import org.fossify.gallery.fragments.PhotoFragment
+import org.fossify.gallery.fragments.PhotoFragment_bkk
 import org.fossify.gallery.fragments.VideoFragment
 import org.fossify.gallery.fragments.ViewPagerFragment
 import org.fossify.gallery.helpers.MEDIUM
@@ -29,7 +29,7 @@ class MyPagerAdapter(val activity: ViewPagerActivity, fm: FragmentManager, val m
         val fragment = if (medium.isVideo()) {
             VideoFragment()
         } else {
-            PhotoFragment()
+            PhotoFragment_bkk()
         }
 
         fragment.arguments = bundle
