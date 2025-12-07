@@ -198,7 +198,7 @@ dependencies {
     implementation(libs.zjupure.webpdecoder)
     implementation(project(":filemanager"))
 
-    implementation("org.tensorflow:tensorflow-lite-support:0.4.3")
+    implementation("org.tensorflow:tensorflow-lite-support:0.5.0")
     implementation("com.airbnb.android:lottie:6.3.0")
     implementation("org.tensorflow:tensorflow-lite:2.15.0")
 

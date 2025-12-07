@@ -36,7 +36,7 @@ okio = "3.16.4"
 picasso = "2.71828"
 subsamplingScaleImageView = "d705c3c4ad"
 
-tensorflow-lite-support = "0.4.4" # Add this line
+tensorflow-lite-support = "0.5.0" # Add this line
 #build
 app-build-compileSDKVersion = "36"
 app-build-targetSDK = "36"
